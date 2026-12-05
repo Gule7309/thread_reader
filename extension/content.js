@@ -33,6 +33,29 @@
     return queue;
   }
   let runId;
+  // While this authorized saved page remains open, retain newly rendered rows without scrolling.
+  // Changes made elsewhere become observable only after Threads renders them on this page.
+  setInterval(async () => {
+    if (running || starting || !C.allowed(location.href)) return;
+    try {
+      const settings = (await chrome.storage.local.get('driveSettings')).driveSettings;
+      if (!settings?.enabled) return;
+      const batch = snapshot();
+      queue = queue.catch(()=>{}).then(async()=>{
+        if (running || starting) return;
+        const data = (await chrome.storage.local.get(key))[key] || blank();
+        let changed = false;
+        for (const post of batch.posts) {
+          const old = Object.hasOwn(data.posts,post.id) ? data.posts[post.id] : null;
+          if (old?.rawText === post.rawText && JSON.stringify(old?.mediaHints) === JSON.stringify(post.mediaHints)) continue;
+          Object.defineProperty(data.posts,post.id,{value:C.merge(old,post),enumerable:true,configurable:true,writable:true});
+          changed = true;
+        }
+        if(changed) await chrome.storage.local.set({[key]:data});
+      });
+      await queue;
+    } catch { storageFailed = true; }
+  },60000);
   async function start() {
     if (running || starting) return;
     if (!C.allowed(location.href)) throw new Error('請開啟 https://www.threads.com/saved');

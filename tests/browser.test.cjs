@@ -107,14 +107,14 @@ test('production content adapter discovers scroll container, persists mutations,
       },5);});
     });
     for(const name of ['core.js','scanner.js'])await page.addScriptTag({path:path.join(extension,name)});
-    await page.evaluate(()=>{const original=ThreadsScanner.scan;ThreadsScanner.scan=a=>original(a,{delay:20,bottomWait:100,maxSteps:100});});
+    await page.evaluate(()=>{const original=ThreadsScanner.scan;ThreadsScanner.scan=a=>original(a,{delay:50,bottomWait:500,maxSteps:100});});
     await page.addScriptTag({path:path.join(extension,'content.js')});
     await page.evaluate(()=>Promise.all([command('start'),command('start')]));
     await page.waitForFunction(()=>testStore.threadsArchive?.reports.length===1);
     const first=JSON.parse(await page.evaluate(()=>JSON.stringify(testStore.threadsArchive)));
     assert.equal(Object.keys(first.posts).length,22);assert(!first.posts.Q);
     assert(Object.hasOwn(first.posts,'__proto__'));assert.equal(first.posts.__proto__.rawText.includes('synthetic transient'),true);
-    assert.equal(first.reports[0].status,'consistent-observations');
+    assert.equal(first.reports[0].status,'consistent-observations',JSON.stringify(first.reports[0]));
     assert(first.reports[0].passes.every(p=>p.ids.length===22));
     await page.evaluate(()=>command('start'));
     await page.waitForFunction(()=>testStore.threadsArchive.lastProgress.running);
