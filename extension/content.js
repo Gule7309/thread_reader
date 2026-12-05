@@ -1,0 +1,109 @@
+(() => {
+  'use strict';
+  if (globalThis.threadsCollectorInstalled) return;
+  globalThis.threadsCollectorInstalled = true;
+  const C = globalThis.ThreadsCore;
+  let running = false, starting = false, stop = false, queue = Promise.resolve(), observer, currentPasses = [], storageFailed = false, lastError = null;
+  const key = 'threadsArchive';
+  const blank = () => ({schemaVersion: 1, posts: {}, reports: [], lastProgress: null});
+  function container() {
+    const first = C.rows(document)[0];
+    for (let el = first?.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight) return el;
+    }
+    return document.scrollingElement;
+  }
+  function snapshot() {
+    if (!C.allowed(location.href)) throw new Error('navigation');
+    const rows = C.rows(document);
+    const results = rows.map(row => C.parseRow(row));
+    // Unsupported markup must remain visibly incomplete, even if scrolling stops.
+    return {posts: results.map(r => r.post).filter(Boolean), uncertain: results.filter(r => r.uncertain).length + (rows.length ? 0 : 1)};
+  }
+  function save(posts, passes) {
+    const progress = {runId, updatedAt: new Date().toISOString(), running, passes: structuredClone(passes)};
+    queue = queue.then(async () => {
+      try {
+        const data = (await chrome.storage.local.get(key))[key] || blank();
+        for (const post of posts) Object.defineProperty(data.posts, post.id, {value: C.merge(Object.hasOwn(data.posts, post.id) ? data.posts[post.id] : null, post), enumerable: true, configurable: true, writable: true});
+        data.lastProgress = progress;
+        await chrome.storage.local.set({[key]: data});
+      } catch { storageFailed = true; stop = true; const error = new Error('storage'); error.code = 'STORAGE'; throw error; }
+    });
+    return queue;
+  }
+  let runId;
+  async function start() {
+    if (running || starting) return;
+    if (!C.allowed(location.href)) throw new Error('請開啟 https://www.threads.com/saved');
+    // Exclusive lock across tabs; only the explicitly selected tab may write.
+    starting = true;
+    try { await navigator.locks.request('threads-collector-scan', {ifAvailable: true}, async lock => {
+      if (!lock) throw new Error('另一分頁正在掃描');
+      running = true; stop = false; storageFailed = false; lastError = null; queue = Promise.resolve();
+      runId = crypto.randomUUID(); currentPasses = [];
+      try {
+        const data = (await chrome.storage.local.get(key))[key];
+        if (data?.lastProgress?.running) {
+          const interrupted = structuredClone(data.lastProgress.passes);
+          for (const pass of interrupted) if (pass.reason === 'running') pass.reason = 'interrupted';
+          data.reports = [...data.reports, {runId: data.lastProgress.runId, passes: interrupted, ...C.compare(interrupted), recovery: 'previous-page-interrupted'}].slice(-30);
+          await chrome.storage.local.set({[key]: data});
+        }
+      } catch { running = false; storageFailed = true; return; }
+      let scroller;
+      const adapter = {
+        top: async () => { scroller = container(); scroller.scrollTo({top: 0, behavior: 'instant'}); },
+        step: async amount => { scroller.scrollTo({top: scroller.scrollTop + amount, behavior: 'instant'}); },
+        position: () => ({top: scroller.scrollTop, height: scroller.scrollHeight, viewport: scroller.clientHeight}),
+        capture: async () => snapshot(), save: async (posts, passes) => { currentPasses = passes; await save(posts, passes); },
+        wait: ms => new Promise(resolve => setTimeout(resolve, ms)), now: () => Date.now(), stopped: () => stop,
+        loading: () => !!document.querySelector('[aria-busy="true"], [role="progressbar"]'),
+        error: () => {
+          if (!C.allowed(location.href)) return 'left-saved-page';
+          if (storageFailed) return 'storage-error';
+          const notices = [...document.querySelectorAll('[role="alert"], main')].map(n => n.innerText || '').join('\n');
+          if (/try again later|too many requests|rate limit|something went wrong|couldn't load|failed to load|稍後再試|操作太頻繁|發生錯誤|出了點問題|無法載入/i.test(notices)) return 'platform-limit-or-error';
+          if (document.querySelector('input[type="password"]')) return 'login-required';
+          return null;
+        },
+        finish: async passes => { await save([], passes); }
+      };
+      observer = new MutationObserver(() => {
+        if (stop || !currentPasses.length) return;
+        // Snapshot synchronously while recycled rows still exist; serialize storage writes.
+        try {
+          const batch = snapshot(), pass = currentPasses.at(-1);
+          pass.ids = [...new Set([...pass.ids, ...batch.posts.map(p => p.id)])];
+          pass.uncertainRows += batch.uncertain;
+          save(batch.posts, currentPasses).catch(() => {});
+        }
+        catch { stop = true; }
+      });
+      observer.observe(document.body, {subtree: true, childList: true, characterData: true});
+      try {
+        currentPasses = await ThreadsScanner.scan(adapter);
+      } catch { /* Last persisted checkpoint remains available on storage failure. */ }
+      finally {
+        observer.disconnect(); running = false;
+        try {
+          await queue;
+          const data = (await chrome.storage.local.get(key))[key] || blank();
+          const report = {runId, endedAt: new Date().toISOString(), passes: currentPasses, ...C.compare(currentPasses)};
+          data.reports = [...data.reports, report].slice(-30);
+          data.lastProgress = {runId, running: false, updatedAt: report.endedAt, passes: currentPasses};
+          await chrome.storage.local.set({[key]: data});
+        } catch { storageFailed = true; }
+      }
+    }); } finally { starting = false; }
+  }
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (sender.id !== chrome.runtime.id) return;
+    if (msg.type === 'status') reply({running, storageFailed, lastError});
+    if (msg.type === 'stop') { stop = true; reply({ok: true}); }
+    if (msg.type === 'start') {
+      start().catch(error => { running = false; lastError = error.message; });
+      reply({ok: true});
+    }
+  });
+})();
