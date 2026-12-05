@@ -109,7 +109,7 @@ test('production content adapter discovers scroll container, persists mutations,
     for(const name of ['core.js','scanner.js'])await page.addScriptTag({path:path.join(extension,name)});
     await page.evaluate(()=>{const original=ThreadsScanner.scan;ThreadsScanner.scan=a=>original(a,{delay:20,bottomWait:100,maxSteps:100});});
     await page.addScriptTag({path:path.join(extension,'content.js')});
-    await page.evaluate(()=>command('start'));
+    await page.evaluate(()=>Promise.all([command('start'),command('start')]));
     await page.waitForFunction(()=>testStore.threadsArchive?.reports.length===1);
     const first=JSON.parse(await page.evaluate(()=>JSON.stringify(testStore.threadsArchive)));
     assert.equal(Object.keys(first.posts).length,22);assert(!first.posts.Q);

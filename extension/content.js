@@ -3,7 +3,7 @@
   if (globalThis.threadsCollectorInstalled) return;
   globalThis.threadsCollectorInstalled = true;
   const C = globalThis.ThreadsCore;
-  let running = false, stop = false, queue = Promise.resolve(), observer, currentPasses = [], storageFailed = false, lastError = null;
+  let running = false, starting = false, stop = false, queue = Promise.resolve(), observer, currentPasses = [], storageFailed = false, lastError = null;
   const key = 'threadsArchive';
   const blank = () => ({schemaVersion: 1, posts: {}, reports: [], lastProgress: null});
   function container() {
@@ -34,10 +34,11 @@
   }
   let runId;
   async function start() {
-    if (running) return;
+    if (running || starting) return;
     if (!C.allowed(location.href)) throw new Error('請開啟 https://www.threads.com/saved');
     // Exclusive lock across tabs; only the explicitly selected tab may write.
-    await navigator.locks.request('threads-collector-scan', {ifAvailable: true}, async lock => {
+    starting = true;
+    try { await navigator.locks.request('threads-collector-scan', {ifAvailable: true}, async lock => {
       if (!lock) throw new Error('另一分頁正在掃描');
       running = true; stop = false; storageFailed = false; lastError = null; queue = Promise.resolve();
       runId = crypto.randomUUID(); currentPasses = [];
@@ -94,7 +95,7 @@
           await chrome.storage.local.set({[key]: data});
         } catch { storageFailed = true; }
       }
-    });
+    }); } finally { starting = false; }
   }
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
