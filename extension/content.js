@@ -62,7 +62,7 @@
           if (!C.allowed(location.href)) return 'left-saved-page';
           if (storageFailed) return 'storage-error';
           const notices = [...document.querySelectorAll('[role="alert"], main')].map(n => n.innerText || '').join('\n');
-          if (/try again later|too many requests|rate limit|稍後再試|操作太頻繁|請稍後再試/i.test(notices)) return 'platform-limit-or-error';
+          if (/try again later|too many requests|rate limit|something went wrong|couldn't load|failed to load|稍後再試|操作太頻繁|發生錯誤|出了點問題|無法載入/i.test(notices)) return 'platform-limit-or-error';
           if (document.querySelector('input[type="password"]')) return 'login-required';
           return null;
         },

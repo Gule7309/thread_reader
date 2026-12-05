@@ -15,7 +15,7 @@
 
 - 從已儲存頁面 DOM 讀取目前載入的貼文，以 canonical post ID 去重。
 - 每一步捲動約 45% 視窗高度，透過 MutationObserver 與定時快照擷取新載入內容；每批等待本機儲存成功才繼續。
-- 從頁首掃到推定底部，重複完整掃描一次。比較兩次觀察到的 ID 集合，記錄差異與結束原因。只有兩次均達推定底部、非空且集合一致才標為 `consistent`。
+- 從頁首掃到推定底部，重複完整掃描一次。比較兩次觀察到的 ID 集合，記錄差異與結束原因。只有兩次均達推定底部、無模糊列、非空且集合一致才標為 `consistent-observations`。
 - 逐批保存於 `chrome.storage.local`；停止、分頁關閉或重新掃描時不刪除已收集紀錄。重新開始會從頭掃描、去重，而非復原精確捲動位置。
 - JSON 匯出包含 `posts`、`reports`（最近 30 次）、`lastProgress`。每篇含 `id`、`author`、`url`、`dateLabel`、`rawText`、`textCandidates`、`mediaHints`、`extractionConfidence`、`firstSeenAt`、`lastSeenAt`。
 - 只有使用者按下擴充功能時，才以 `activeTab` 與 `scripting` 注入指定分頁；執行前及掃描中均檢查精確的 `https://www.threads.com/saved` 路徑。沒有常駐網站權限。`storage` 與 `unlimitedStorage` 用於本機較大的收藏資料；不使用同步儲存。
