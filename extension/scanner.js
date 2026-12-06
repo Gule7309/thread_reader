@@ -3,8 +3,8 @@
   // Adapter-based engine: the same loop runs against the page and synthetic fixtures.
   async function scan(adapter, options = {}) {
     const {delay = 1800, bottomWait = 12000, maxSteps = 5000} = options;
-    const passes = [];
-    for (let number = 1; number <= 2; number++) {
+    const passes = structuredClone(options.initialPasses || []);
+    for (let number = passes.length + 1; number <= 2; number++) {
       const pass = {number, ids: [], reason: 'running', steps: 0, bottomEvidence: [], uncertainRows: 0};
       passes.push(pass);
       const ids = new Set();
@@ -19,8 +19,9 @@
       };
       try {
         await adapter.top();
-        await capture();
         await adapter.wait(delay);
+        if (adapter.position().top > 3) { pass.reason = 'top-not-reached'; await adapter.finish(passes); break; }
+        await capture();
         for (; pass.steps < maxSteps; pass.steps++) {
           if (adapter.stopped()) { pass.reason = 'stopped'; break; }
           const error = adapter.error();
@@ -50,6 +51,9 @@
       } catch (error) { pass.reason = error?.code === 'STORAGE' ? 'storage-error' : 'page-error'; }
       await adapter.finish(passes);
       if (pass.reason !== 'presumed-bottom') break;
+      // A virtual feed may discard earlier rows permanently. A fresh document is
+      // required for the independent second observation, not the historical union.
+      if (number === 1 && adapter.restart) { await adapter.restart(passes); break; }
     }
     return passes;
   }

@@ -1,12 +1,26 @@
 {
   "manifest_version": 3,
   "name": "Threads 收藏本機封存",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "逐批保存已授權收藏頁面的可見貼文，並比較兩輪觀察結果。",
-  "permissions": ["storage", "unlimitedStorage", "activeTab", "scripting", "alarms"],
-  "optional_permissions": ["identity"],
-  "optional_host_permissions": ["https://www.googleapis.com/*"],
-  "background": {"service_worker": "drive.js"},
-  "action": { "default_popup": "popup.html" },
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "activeTab",
+    "scripting",
+    "alarms",
+    "identity"
+  ],
+  "optional_host_permissions": [
+    "https://www.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
 }

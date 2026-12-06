@@ -56,7 +56,7 @@
       await queue;
     } catch { storageFailed = true; }
   },60000);
-  async function start() {
+  async function start(resumeRunId) {
     if (running || starting) return;
     if (!C.allowed(location.href)) throw new Error('請開啟 https://www.threads.com/saved');
     // Exclusive lock across tabs; only the explicitly selected tab may write.
@@ -65,9 +65,16 @@
       if (!lock) throw new Error('另一分頁正在掃描');
       running = true; stop = false; storageFailed = false; lastError = null; queue = Promise.resolve();
       runId = crypto.randomUUID(); currentPasses = [];
+      let resuming = false, handingOff = false;
       try {
         const data = (await chrome.storage.local.get(key))[key];
-        if (data?.lastProgress?.running) {
+        const pending = (await chrome.storage.local.get('scanContinuation')).scanContinuation;
+        if (resumeRunId) {
+          if (!pending || pending.runId !== resumeRunId || pending.expiresAt < Date.now() || data?.lastProgress?.runId !== resumeRunId || data.lastProgress.passes.length !== 1 || data.lastProgress.passes[0].reason !== 'presumed-bottom') { running = false; return; }
+          runId = resumeRunId; currentPasses = structuredClone(data.lastProgress.passes); resuming = true;
+          await chrome.storage.local.remove('scanContinuation');
+        }
+        if (!resuming && data?.lastProgress?.running) {
           const interrupted = structuredClone(data.lastProgress.passes);
           for (const pass of interrupted) if (pass.reason === 'running') pass.reason = 'interrupted';
           data.reports = [...data.reports, {runId: data.lastProgress.runId, passes: interrupted, ...C.compare(interrupted), recovery: 'previous-page-interrupted'}].slice(-30);
@@ -92,11 +99,22 @@
         },
         finish: async passes => { await save([], passes); }
       };
+      // The worker persists the handoff before reloading, and reinjects only into
+      // this authorized saved tab. No broad Threads host permission is needed.
+      if (chrome.runtime.sendMessage) adapter.restart = async passes => {
+        observer.disconnect();
+        await save([], passes);
+        handingOff = true;
+        const result = await chrome.runtime.sendMessage({type:'scan-reload',runId});
+        if (!result?.ok) { handingOff = false; throw new Error('reload failed'); }
+      };
       observer = new MutationObserver(() => {
         if (stop || !currentPasses.length) return;
         // Snapshot synchronously while recycled rows still exist; serialize storage writes.
         try {
-          const batch = snapshot(), pass = currentPasses.at(-1);
+          const pass = currentPasses.at(-1);
+          if (pass.reason !== 'running') return;
+          const batch = snapshot();
           pass.ids = [...new Set([...pass.ids, ...batch.posts.map(p => p.id)])];
           pass.uncertainRows += batch.uncertain;
           save(batch.posts, currentPasses).catch(() => {});
@@ -105,10 +123,11 @@
       });
       observer.observe(document.body, {subtree: true, childList: true, characterData: true});
       try {
-        currentPasses = await ThreadsScanner.scan(adapter);
+        currentPasses = await ThreadsScanner.scan(adapter, {initialPasses: currentPasses});
       } catch { /* Last persisted checkpoint remains available on storage failure. */ }
       finally {
         observer.disconnect(); running = false;
+        if (handingOff) return;
         try {
           await queue;
           const data = (await chrome.storage.local.get(key))[key] || blank();
@@ -124,8 +143,8 @@
     if (sender.id !== chrome.runtime.id) return;
     if (msg.type === 'status') reply({running, storageFailed, lastError});
     if (msg.type === 'stop') { stop = true; reply({ok: true}); }
-    if (msg.type === 'start') {
-      start().catch(error => { running = false; lastError = error.message; });
+    if (msg.type === 'start' || msg.type === 'resume-scan') {
+      start(msg.type === 'resume-scan' ? msg.runId : undefined).catch(error => { running = false; lastError = error.message; });
       reply({ok: true});
     }
   });

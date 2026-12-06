@@ -19,6 +19,6 @@
 - 開啟同步且收藏頁已授權注入時，每分鐘保存目前渲染的新內容，不自動捲動。**不是在任意 Threads 分頁按收藏就能即時得知**；需要收藏頁載入該貼文。重新整理後需再次點擴充功能授權當前頁面；歷史完整擷取仍需手動兩輪掃描。
 - ChatGPT／Metis 必須各自連接同一個 Drive 帳號並選取該 JSON；能否索引／自動重新讀取取決於各產品，不會由本工具自動設定。必要時從 Drive 下載後手動匯入。
 - 切換 Google 或 Threads 帳號前先停用，使用獨立 Chrome 設定檔避免混合不同帳號的歷史集合。
-- 目前僅有合成與模擬 API 測試，真實 OAuth 授權／雲端往返仍待本人設定後驗收；先前真實 Threads 兩輪驗收也尚未完成。
+- 新版兩輪掃描會在第一輪結束後自動重載同一收藏頁，以避開僅能向前載入的虛擬清單。真實帳號驗收結果與資料應只保留於私人工作環境，不放進公開文件。
 
 參考：[Chrome Identity](https://developer.chrome.com/docs/extensions/reference/api/identity)、[Drive 最小權限](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)、[Drive 上傳](https://developers.google.com/workspace/drive/api/guides/manage-uploads)。

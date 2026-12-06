@@ -3,7 +3,7 @@ const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
 const manifest = JSON.parse(fs.readFileSync('extension/manifest.json'));
 assert.equal(manifest.manifest_version,3);
-assert.deepEqual(manifest.permissions,['storage','unlimitedStorage','activeTab','scripting','alarms']);
+assert.deepEqual(manifest.permissions,['storage','unlimitedStorage','activeTab','scripting','alarms','identity']);
 assert.deepEqual(manifest.optional_host_permissions,['https://www.googleapis.com/*']);
 assert(!manifest.host_permissions);
 assert(fs.existsSync('extension/'+manifest.action.default_popup));

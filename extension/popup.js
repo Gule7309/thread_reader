@@ -1,6 +1,8 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let activeTab;
+const manifest = chrome.runtime.getManifest();
+$('configStatus').textContent = `版本 ${manifest.version} · OAuth ${manifest.oauth2?.client_id ? '已設定' : '未設定'} · 擴充功能 ${chrome.runtime.id}`;
 async function connect() {
   [activeTab] = await chrome.tabs.query({active: true, currentWindow: true});
   if (!ThreadsCore.allowed(activeTab?.url)) throw new Error('請先開啟已登入的 https://www.threads.com/saved');
@@ -18,7 +20,7 @@ async function refresh() {
   $('report').textContent = JSON.stringify({currentPasses: p?.passes?.map(({ids, ...rest}) => ({...rest, count: ids.length})), latestReport: data?.reports?.at(-1)}, null, 2);
 }
 for (const type of ['start', 'stop']) $(type).onclick = async () => {
-  try { await connect(); await chrome.tabs.sendMessage(activeTab.id, {type}); await refresh(); }
+  try { await chrome.runtime.sendMessage({type:'scan-cancel'}); await connect(); await chrome.tabs.sendMessage(activeTab.id, {type}); await refresh(); }
   catch (error) { $('status').textContent = error.message; }
 };
 $('export').onclick = async () => {

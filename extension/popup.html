@@ -2,13 +2,14 @@
 <html lang="zh-Hant"><meta charset="utf-8"><title>Threads 收藏封存</title>
 <link rel="stylesheet" href="popup.css">
 <h1>Threads 收藏封存</h1>
-<p>僅讀取目前登入的收藏頁面，資料留在此瀏覽器。掃描時請維持前景，勿手動捲動。</p>
+<p id="configStatus" role="status"></p>
+<p>僅讀取目前登入的收藏頁面，資料留在此瀏覽器。兩輪之間會自動重新載入收藏頁。掃描時請維持前景，勿手動捲動。</p>
 <button id="start">從頭掃描兩次</button><button id="stop">停止</button><button id="export">匯出 JSON</button>
 <p id="status" role="status" aria-live="polite">讀取進度…</p>
-<pre id="report"></pre>
 <h2>Google Drive（選用）</h2>
 <p>啟用後會將本機完整收藏及報告上傳至你的 Drive 私人檔案；本機仍保留。取消啟用不刪除雲端檔案。</p>
 <button id="driveEnable">授權並啟用同步</button><button id="driveSync">立即同步</button><button id="driveDisable">停用同步</button>
 <p id="driveStatus" role="status"></p>
+<pre id="report"></pre>
 <p>兩輪相符不保證完整；資料為歷史聯集。重新整理後請從頭重掃，無法復原精確位置。匯出含私人內容，請審閱後再分享。</p>
 <script src="core.js"></script><script src="popup.js"></script></html>
