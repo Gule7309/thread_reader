@@ -23,6 +23,9 @@ test('production MV3 loads, popup renders, local JSON exports and survives reope
     const id = await extensionId(context);
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);
+    const sourceManifest=JSON.parse(require('node:fs').readFileSync(path.join(extension,'manifest.json'),'utf8'));
+    assert.equal(await page.evaluate(()=>Boolean(chrome.runtime.getManifest().oauth2?.client_id)),Boolean(sourceManifest.oauth2?.client_id),'Loaded OAuth configuration must match source manifest');
+    assert((await page.locator('#configStatus').textContent()).includes(`版本 ${sourceManifest.version}`));
     assert.equal(await page.locator('h1').textContent(),'Threads 收藏封存');
     await page.evaluate(()=> chrome.storage.local.set({threadsArchive:{schemaVersion:1,posts:{SYNTH:{id:'SYNTH',rawText:'synthetic only'}},reports:[],lastProgress:{running:true,passes:[]}}}));
     await page.reload();
@@ -37,6 +40,39 @@ test('production MV3 loads, popup renders, local JSON exports and survives reope
   } finally { await context.close(); }
 });
 const row = (id, extra='') => `<article><a href="https://www.threads.com/@synthetic/post/${id}"><time datetime="2026-01-01">1天</time></a><p>Synthetic ${id} 顯示更多</p><a href="/@synthetic/post/${id}?duplicate=1">duplicate</a><a href="/@synthetic/post/${id}/media">media</a>${extra}</article>`;
+test('production adapter resumes a fresh document after forward-only feed eviction', {timeout:30000}, async()=>{
+  const browser=await chromium.launch({headless:true});
+  const store={};let reloadRequested=false;
+  try {
+    const page=await browser.newPage();
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<main><div id="s" style="height:300px;overflow:auto"><div id="f" style="height:2100px;position:relative"></div></div></main>'}));
+    await page.exposeFunction('readStore',key=>structuredClone(store[key]));
+    await page.exposeFunction('writeStore',data=>Object.assign(store,structuredClone(data)));
+    await page.exposeFunction('removeStore',key=>{delete store[key];});
+    await page.exposeFunction('requestReload',runId=>{store.scanContinuation={runId,expiresAt:Date.now()+60000};reloadRequested=true;return {ok:true};});
+    const install=async()=>{
+      await page.evaluate(()=>{
+        window.handlers=[];window.chrome={runtime:{id:'synthetic',onMessage:{addListener:f=>handlers.push(f)},sendMessage:m=>requestReload(m.runId)},storage:{local:{get:async k=>({[k]:await readStore(k)}),set:writeStore,remove:removeStore}}};
+        window.command=(type,runId)=>new Promise(r=>handlers[0]({type,runId},{id:'synthetic'},r));
+        const s=document.querySelector('#s'),f=document.querySelector('#f');let furthest=0;
+        const render=()=>{furthest=Math.max(furthest,Math.min(18,Math.floor(s.scrollTop/100)));f.innerHTML=Array.from({length:3},(_,i)=>`<article style="position:absolute;top:${(furthest+i)*100}px"><a href="/@synthetic/post/P${furthest+i}"><time>today</time></a><p>synthetic</p></article>`).join('');};
+        render();s.addEventListener('scroll',render);
+      });
+      for(const name of ['core.js','scanner.js'])await page.addScriptTag({path:path.join(extension,name)});
+      await page.evaluate(()=>{const original=ThreadsScanner.scan;ThreadsScanner.scan=(a,o)=>original(a,{...o,delay:30,bottomWait:120,maxSteps:100});});
+      await page.addScriptTag({path:path.join(extension,'content.js')});
+    };
+    await page.goto('https://www.threads.com/saved');await install();await page.evaluate(()=>command('start'));
+    for(let i=0;i<150 && !reloadRequested;i++)await new Promise(r=>setTimeout(r,30));
+    assert(reloadRequested);assert.equal(store.threadsArchive.lastProgress.passes[0].ids.length,21);
+    await page.waitForFunction(async()=>!(await command('status')).running);
+    const runId=store.scanContinuation.runId;
+    await page.reload();await install();await page.evaluate(id=>command('resume-scan',id),runId);
+    for(let i=0;i<150 && !store.threadsArchive?.reports?.length;i++)await new Promise(r=>setTimeout(r,30));
+    const report=store.threadsArchive.reports[0];assert.equal(report.status,'consistent-observations');
+    assert.deepEqual(report.passes.map(p=>p.ids.length),[21,21]);assert.equal(report.runId,runId);assert(!store.scanContinuation);
+  } finally {await browser.close();}
+});
 test('real DOM parser excludes quote/media links, rejects ambiguous ownership, retains media hints', {timeout:30000}, async()=>{
   const browser = await chromium.launch({headless:true});
   try {
@@ -107,14 +143,14 @@ test('production content adapter discovers scroll container, persists mutations,
       },5);});
     });
     for(const name of ['core.js','scanner.js'])await page.addScriptTag({path:path.join(extension,name)});
-    await page.evaluate(()=>{const original=ThreadsScanner.scan;ThreadsScanner.scan=a=>original(a,{delay:20,bottomWait:100,maxSteps:100});});
+    await page.evaluate(()=>{const original=ThreadsScanner.scan;ThreadsScanner.scan=a=>original(a,{delay:50,bottomWait:500,maxSteps:100});});
     await page.addScriptTag({path:path.join(extension,'content.js')});
     await page.evaluate(()=>Promise.all([command('start'),command('start')]));
     await page.waitForFunction(()=>testStore.threadsArchive?.reports.length===1);
     const first=JSON.parse(await page.evaluate(()=>JSON.stringify(testStore.threadsArchive)));
     assert.equal(Object.keys(first.posts).length,22);assert(!first.posts.Q);
     assert(Object.hasOwn(first.posts,'__proto__'));assert.equal(first.posts.__proto__.rawText.includes('synthetic transient'),true);
-    assert.equal(first.reports[0].status,'consistent-observations');
+    assert.equal(first.reports[0].status,'consistent-observations',JSON.stringify(first.reports[0]));
     assert(first.reports[0].passes.every(p=>p.ids.length===22));
     await page.evaluate(()=>command('start'));
     await page.waitForFunction(()=>testStore.threadsArchive.lastProgress.running);

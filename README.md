@@ -1,6 +1,6 @@
 # Threads Collector
 
-本機唯讀的 Chrome / Edge 擴充功能，將自己有權查看的 Threads 已儲存貼文整理成 JSON，供 ChatGPT / Metis 閱讀。第一版不使用非公開 API，不讀取 Cookie、不要求密碼、不發送網路請求、不自動上傳資料。
+本機優先的 Chrome / Edge 擴充功能，將自己有權查看的 Threads 已儲存貼文整理成 JSON，供 ChatGPT / Metis 閱讀。不使用非公開 Threads API，不讀取 Cookie、不要求密碼。預設不上傳；可選擇授權 Google Drive 同步，設定與限制見 [DRIVE_SETUP.md](DRIVE_SETUP.md)。
 
 ## 安裝（Windows / macOS / Linux）
 
