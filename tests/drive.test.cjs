@@ -5,19 +5,31 @@ const fs = require('node:fs');
 const {webcrypto} = require('node:crypto');
 function fixture({enabled=true,failUpload=false,status=200}={}) {
   const data={driveSettings:{enabled},threadsArchive:{schemaVersion:1,posts:{S:{id:'S',rawText:'synthetic'}},reports:[]}};
-  const calls=[];let exists=false,fail=failUpload,removed=0;
+  const calls=[],alarms=new Map();let exists=false,fail=failUpload,removed=0,onChanged,onAlarm;
   const context=vm.createContext({TextEncoder,Uint8Array,crypto:webcrypto,AbortSignal,fetch:async(url,options={})=>{
     calls.push({url,options});
     if(url.includes('generateIds'))return {ok:true,json:async()=>({ids:['synthetic-id']})};
     if(options.method==='POST'){exists=true;return {ok:true,json:async()=>({id:'synthetic-id'})};}
     if(options.method==='PATCH') {if(fail){fail=false;throw new Error('network failure with secret-ish details');}return {ok:true,json:async()=>({id:'synthetic-id'})};}
     return {ok:exists&&status===200,status:exists?status:404,json:async()=>({id:'synthetic-id',ownedByMe:true,trashed:false})};
-  },chrome:{storage:{local:{get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(data[k])])),set:async change=>Object.assign(data,structuredClone(change))},onChanged:{addListener:()=>{}}},
+  },chrome:{storage:{local:{get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(data[k])])),set:async change=>Object.assign(data,structuredClone(change))},onChanged:{addListener:f=>onChanged=f}},
     runtime:{getManifest:()=>({oauth2:{client_id:'synthetic.apps.googleusercontent.com'}}),getURL:()=> 'chrome-extension://synthetic/',onStartup:{addListener:()=>{}},onInstalled:{addListener:()=>{}},onMessage:{addListener:()=>{}}},
-    alarms:{onAlarm:{addListener:()=>{}},create:()=>{},get:async()=>null},identity:{getAuthToken:async()=>({token:'synthetic-token'}),removeCachedAuthToken:async()=>{removed++;}}}});
+    alarms:{onAlarm:{addListener:f=>onAlarm=f},create:(name,options)=>alarms.set(name,options),get:async name=>alarms.get(name)},identity:{getAuthToken:async()=>({token:'synthetic-token'}),removeCachedAuthToken:async()=>{removed++;}}}});
   vm.runInContext(fs.readFileSync('extension/drive.js','utf8'),context);
-  return {context,data,calls,setExists:()=>{exists=true;data.driveSettings.fileId='synthetic-id';data.driveSettings.created=true;},removed:()=>removed,run:()=>vm.runInContext('sync(false)',context)};
+  return {context,data,calls,alarms,onChanged:(...args)=>onChanged(...args),onAlarm:(...args)=>onAlarm(...args),setExists:()=>{exists=true;data.driveSettings.fileId='synthetic-id';data.driveSettings.created=true;},removed:()=>removed,run:()=>vm.runInContext('sync(false)',context)};
 }
+test('new local posts schedule automatic upload and retain the local copy',async()=>{
+  const f=fixture();await f.run();const id=f.data.driveSettings.fileId;
+  f.data.threadsArchive.posts.NEW={id:'NEW',rawText:'new synthetic save'};
+  f.onChanged({threadsArchive:{newValue:f.data.threadsArchive}},'local');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.alarms.get('drive-pending').delayInMinutes,1);
+  f.onAlarm({name:'drive-pending'});
+  for(let i=0;i<100&&f.calls.filter(c=>c.options.method==='PATCH').length<2;i++)await new Promise(resolve=>setImmediate(resolve));
+  const patches=f.calls.filter(c=>c.options.method==='PATCH');assert.equal(patches.length,2);
+  assert.equal(JSON.parse(patches[1].options.body).posts.length,2);
+  assert.equal(f.data.driveSettings.fileId,id);assert.equal(f.data.threadsArchive.posts.NEW.rawText,'new synthetic save');
+});
 test('Drive disabled never authorizes or sends data',async()=>{
   const f=fixture({enabled:false});await f.run();assert.equal(f.calls.length,0);
 });

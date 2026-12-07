@@ -40,6 +40,31 @@ test('production MV3 loads, popup renders, local JSON exports and survives reope
   } finally { await context.close(); }
 });
 const row = (id, extra='') => `<article><a href="https://www.threads.com/@synthetic/post/${id}"><time datetime="2026-01-01">1天</time></a><p>Synthetic ${id} 顯示更多</p><a href="/@synthetic/post/${id}?duplicate=1">duplicate</a><a href="/@synthetic/post/${id}/media">media</a>${extra}</article>`;
+test('enabled saved-page timer retains newly rendered posts locally and stops after opt-out',async()=>{
+  const browser=await chromium.launch({headless:true});
+  try {
+    const page=await browser.newPage();
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<main id="feed"></main>'}));
+    await page.goto('https://www.threads.com/saved');
+    await page.evaluate(()=>{
+      window.store={driveSettings:{enabled:true}};window.writes=0;
+      window.chrome={runtime:{onMessage:{addListener:()=>{}}},storage:{local:{get:async k=>structuredClone({[k]:store[k]}),set:async d=>{Object.assign(store,structuredClone(d));writes++;}}}};
+      window.setInterval=(fn,ms)=>{if(ms===60000)window.passiveCapture=fn;return 1;};
+    });
+    for(const name of ['core.js','scanner.js','content.js'])await page.addScriptTag({path:path.join(extension,name)});
+    await page.locator('#feed').evaluate((el,html)=>{el.innerHTML=html;},row('OLD'));
+    await page.evaluate(()=>passiveCapture());
+    await page.locator('#feed').evaluate((el,html)=>{el.innerHTML=html;},row('NEW'));
+    await page.evaluate(()=>passiveCapture());
+    assert.deepEqual(await page.evaluate(()=>Object.keys(store.threadsArchive.posts).sort()),['NEW','OLD']);
+    const writes=await page.evaluate(()=>window.writes);
+    await page.evaluate(()=>{store.driveSettings.enabled=false;});
+    await page.locator('#feed').evaluate((el,html)=>{el.innerHTML=html;},row('DISABLED'));
+    await page.evaluate(()=>passiveCapture());
+    assert.equal(await page.evaluate(()=>window.writes),writes);
+    assert.equal(await page.evaluate(()=>Boolean(store.threadsArchive.posts.DISABLED)),false);
+  } finally {await browser.close();}
+});
 test('production adapter resumes a fresh document after forward-only feed eviction', {timeout:30000}, async()=>{
   const browser=await chromium.launch({headless:true});
   const store={};let reloadRequested=false;
