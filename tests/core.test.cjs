@@ -31,6 +31,20 @@ test('scanner records bottom evidence for two passes', async () => {
   const passes = await scan(adapter(),{delay:10,bottomWait:20});
   assert.equal(passes.length,2); assert(passes.every(p=>p.bottomEvidence[0].stableMs>=20));
 });
+test('forward-only feed restarts before second pass and keeps observations independent', async () => {
+  let tailOnly=false, checkpoint;
+  const a=adapter({capture:async()=>({posts:(tailOnly?['tail']:['head','middle','tail']).map(id=>({id})),uncertain:0}),restart:async passes=>{tailOnly=true;checkpoint=structuredClone(passes);}});
+  const first=await scan(a,{delay:10,bottomWait:20});
+  assert.equal(first.length,1);assert.equal(checkpoint[0].ids.length,3);
+  const second=await scan(adapter({capture:async()=>({posts:['head','middle','tail'].map(id=>({id})),uncertain:0})}),{initialPasses:checkpoint,delay:10,bottomWait:20});
+  assert.equal(C.compare(second).status,'consistent-observations');
+  const missing=await scan(adapter(),{initialPasses:checkpoint,delay:10,bottomWait:20});
+  assert.equal(C.compare(missing).status,'incomplete');assert.deepEqual(missing[1].ids,['A']);
+});
+test('scroll restoration that prevents reaching top fails closed',async()=>{
+  const passes=await scan(adapter({position:()=>({top:100,height:200,viewport:100})}),{delay:10,bottomWait:20});
+  assert.equal(passes[0].reason,'top-not-reached');assert.equal(passes[0].ids.length,0);
+});
 test('stop, platform limit, empty DOM, loading and storage failure remain incomplete', async () => {
   for (const [overrides,reason] of [
     [{stopped:()=>true},'stopped'],[{error:()=> 'platform-limit-or-error'},'platform-limit-or-error'],
